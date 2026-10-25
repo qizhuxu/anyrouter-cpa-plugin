@@ -65,6 +65,8 @@ jobs:
           if [ "${{ matrix.test }}" = "true" ]; then
             # Native target: run the unit tests with the native toolchain.
             ( unset GOOS GOARCH; CGO_ENABLED=1 go test -count=1 ./... )
+            # And execute the panel script itself; Go tests only read it as text.
+            node scripts/panel_schedule_test.js
           fi
           mkdir -p dist
           case "${GOOS}" in

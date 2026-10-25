@@ -182,6 +182,8 @@ th.c-ops,td.c-ops{width:18%;text-align:right}
 .tasks .time-input{width:78px;padding:5px 8px}
 .tasks .num-input{width:68px;padding:5px 8px}
 .tasks .help{margin-top:9px;font-size:12.5px;color:var(--ink-3);overflow-wrap:anywhere}
+.help.is-err{color:var(--err)}
+.help.is-ok{color:var(--ink-2)}
 
 /* ---------- events ---------- */
 .events{margin:0;background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}

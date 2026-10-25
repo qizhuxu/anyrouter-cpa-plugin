@@ -79,6 +79,7 @@ const panelShellBody = `<div class="app" id="app" data-need-key="1" data-key-ope
       <button class="btn btn-primary" id="schedSave" type="button">保存</button>
     </div>
     <div class="help" id="schedStateFile"></div>
+    <div class="help" id="schedResult" role="status" aria-live="polite"></div>
   </section>
 
   <details class="events" id="eventsWrap">

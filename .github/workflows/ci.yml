@@ -35,6 +35,12 @@ jobs:
       - name: plugin store contract
         run: python3 scripts/validate_registry.py
 
+      # The panel is one self-contained script that no Go test executes: running
+      # it in Node with a DOM stub is what catches a broken regex or a call to a
+      # function that does not exist (both shipped once, v0.1.2/v0.1.3).
+      - name: panel script behaviour
+        run: node scripts/panel_schedule_test.js
+
       - name: version consistency
         run: |
           registry=$(python3 -c "import json;print(json.load(open('registry.json'))['plugins'][0]['version'])")

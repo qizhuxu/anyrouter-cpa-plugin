@@ -301,6 +301,8 @@ zip 根目录直接放 `anyrouter.dll`（不能带子目录），`checksums.txt`
 
 **面板状态可直接用地址进入**：`?state=keys`（展开密钥栏）与 `?state=drawer`（新增抽屉）在未连接时也可用；`?state=edit`／`?state=confirm`（编辑／确认删除）与 `?state=busy`（余额按钮忙碌）需要已加载到账号数据。空状态与失败态走真实动作（无账号／错误密钥），不用伪造状态。
 
+**面板脚本的硬约定（踩过两次）**：① 任何 handler 第一步就要恢复自己那一组按钮，再做请求与结果处理——`.then(onOk, onErr).then(rel, rel)` 这种写法保证成功、被拒、异常、超时四条路径都不会把控件留在禁用态；② 结果就近显示在对应卡片里（`noteResult(id, text, kind)`），失败原因无论是 `Error`、字符串还是 `undefined` 都要经 `errorText()` 变成可读中文；③ `api()` 有 30 秒 AbortController 兜底，不会无限转圈。这套行为由 `node scripts/panel_schedule_test.js` 在 Node 里执行真实脚本验证（CI 也跑），因为 Go 测试只把面板当字符串看——`?state=` 各态与线上一致，`--from-url` 可直接对已部署的面板复跑。
+
 **证据与评审**：截图与录屏在 `docs/`：
 
 | 文件 | 内容 |
@@ -413,13 +415,14 @@ POST /v8/management/plugins/store/anyrouter/install
 git tag -a v0.1.0 -m "anyrouter 0.1.0" && git push origin v0.1.0
 ```
 
-tag 触发 `.github/workflows/release.yml`：矩阵构建 linux/amd64、linux/arm64（`aarch64-linux-gnu-gcc` 交叉编译，交叉目标只编译不跑测试）、windows/amd64（用 `x86_64-w64-mingw32-gcc` 交叉编译——刻意避开会链出无法加载 DLL 的 TDM-GCC）、darwin/arm64（macOS runner，原生跑测试）；**darwin/amd64 暂缺**，它需要 Intel macOS runner（`macos-13`，上游正在退役、长期排队），矩阵里留了位置与说明，补上时构建逻辑不用改→ 每个平台跑单测并打包 → 汇总 `checksums.txt` → 校验版本一致性 → 生成 GitHub Release。`ci.yml` 在推分支/PR 时跑 `gofmt`、`go vet`、`go test`（CGO 关闭）与商店契约校验。
+tag 触发 `.github/workflows/release.yml`：矩阵构建 linux/amd64、linux/arm64（`aarch64-linux-gnu-gcc` 交叉编译，交叉目标只编译不跑测试）、windows/amd64（用 `x86_64-w64-mingw32-gcc` 交叉编译——刻意避开会链出无法加载 DLL 的 TDM-GCC）、darwin/arm64（macOS runner，原生跑测试）；**darwin/amd64 暂缺**，它需要 Intel macOS runner（`macos-13`，上游正在退役、长期排队），矩阵里留了位置与说明，补上时构建逻辑不用改→ 每个平台跑单测并打包 → 汇总 `checksums.txt` → 校验版本一致性 → 生成 GitHub Release。`ci.yml` 在推分支/PR 时跑 `gofmt`、`go vet`、`go test`（CGO 关闭）、商店契约校验与面板脚本行为测试。
 
 **自检工具**（都可以在本地跑）：
 
 | 命令 | 作用 |
 |---|---|
 | `python scripts/validate_registry.py` | 按上面的契约校验 registry.json 与 `dist/*.zip`（命名、库在根目录、checksums 一致性） |
+| `node scripts/panel_schedule_test.js` | 在 Node 里带 DOM/fetch 打桩**执行面板脚本本身**：保存自动任务的成功/被拒/失败原因缺失/非法输入四条路径都必须恢复按钮并就近显示结果，另做一次未定义函数引用审计。Go 测试只把面板当字符串看，所以这一层是唯一能拦住"点了没反应"的测试（v0.1.2 的坏正则、v0.1.3 之前的未定义 `setStatus` 都是它抓出来的）。`--from-url <面板地址>` 可以直接测**已部署**的那份 JS |
 | `cd scripts/store_check && go run . --goos linux --goarch arm64` | 用**宿主自己的商店客户端**（`sdk/pluginstore`）拉 registry、解析最新 release、下载并按平台选包、校验 checksum、装到临时目录——与用户在商店点"安装"走的是同一段代码。加 `--proxy http://127.0.0.1:10808` 复现宿主的代理行为（见下） |
 | `REPO_URL=… ./scripts/deploy_linux.sh` | 服务器一键重拉重部署（见上一节） |
 

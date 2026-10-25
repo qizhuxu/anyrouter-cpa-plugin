@@ -101,7 +101,40 @@ function quotaTone(f){
   return "";
 }
 
+/* ---------- action feedback ---------- */
+
+// errorText never returns undefined: a rejected request with no message used to
+// throw inside the error handler, which left buttons disabled for good.
+function errorText(err, fallback){
+  if (err && typeof err.message === "string" && err.message) { return err.message; }
+  if (typeof err === "string" && err) { return err; }
+  return fallback || "操作失败，未收到可读原因";
+}
+
+// noteResult reports an outcome next to the control it belongs to, so the reason
+// is visible where the user is looking (the banner sits at the top of the page).
+function noteResult(id, text, kind){
+  var node = el(id);
+  if (!node) { return; }
+  node.textContent = text || "";
+  node.className = "help" + (kind === "err" ? " is-err" : (kind === "ok" ? " is-ok" : ""));
+}
+
+// releaseButtons must run first in every handler: even if the rest of the
+// handler throws, the button is already usable again.
+function releaseButtons(buttons){
+  (buttons || []).forEach(function(button){
+    if (!button) { return; }
+    button.disabled = false;
+    if (button.removeAttribute) { button.removeAttribute("aria-busy"); }
+  });
+}
+
 /* ---------- api ---------- */
+
+// API_TIMEOUT_MS bounds a request so a stalled server cannot leave the UI busy
+// forever (fetch has no default timeout).
+var API_TIMEOUT_MS = 30000;
 
 function api(path, method, body){
   var k = state.key;
@@ -111,6 +144,13 @@ function api(path, method, body){
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
+  var controller = (typeof AbortController === "function") ? new AbortController() : null;
+  var timer = null;
+  if (controller) {
+    opts.signal = controller.signal;
+    timer = setTimeout(function(){ controller.abort(); }, API_TIMEOUT_MS);
+  }
+  function settle(){ if (timer) { clearTimeout(timer); timer = null; } }
   return fetch("/v0/management/anyrouter" + path, opts).then(function(resp){
     return resp.text().then(function(text){
       var data = null;
@@ -121,6 +161,16 @@ function api(path, method, body){
       }
       return data;
     });
+  }).then(function(data){
+    settle();
+    return data;
+  }, function(err){
+    settle();
+    if (err && err.name === "AbortError") {
+      throw new Error("请求超过 " + (API_TIMEOUT_MS / 1000) + " 秒未返回，已中止");
+    }
+    if (!err || !(err instanceof Error)) { throw new Error(errorText(err, "请求失败")); }
+    throw err;
   });
 }
 
@@ -215,6 +265,18 @@ function renderConnection(){
   el("keyToggle").textContent = state.key ? "更换密钥" : "填写管理密钥";
   app.setAttribute("data-need-key", state.key ? "0" : "1");
   el("site").textContent = state.config.base_url || "";
+}
+
+// setStatus publishes a short outcome through the banner. The schedule card called
+// this name before it existed, so clicking 保存 threw a ReferenceError, left the
+// button disabled and never sent the request. Keep one implementation here.
+function setStatus(text, kind){
+  state.banner = {
+    kind: kind === "err" ? "err" : "info",
+    text: text || "",
+    dismiss: true
+  };
+  renderBanner();
 }
 
 function renderBanner(){
@@ -534,24 +596,32 @@ function saveSchedule(reset){
   if (!reset) {
     if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(payload.checkin_time)) {
       setStatus("签到时间要写成 HH:MM，例如 08:00", "err");
+      noteResult("schedResult", "时间格式不对：要写成 HH:MM，例如 08:00", "err");
       el("schedTime").focus();
       return;
     }
     if (isNaN(payload.balance_refresh_minutes)) { payload.balance_refresh_minutes = 30; }
   }
-  var button = reset ? el("schedReset") : el("schedSave");
-  button.disabled = true;
-  setStatus(reset ? "正在恢复跟随配置…" : "正在保存自动任务…", "");
-  api("/schedule", "POST", payload).then(function(data){
+  var buttons = [el("schedSave"), el("schedReset")];
+  buttons.forEach(function(button){ if (button) { button.disabled = true; } });
+  var pending = reset ? "正在恢复跟随配置…" : "正在保存自动任务…";
+  var saved = reset ? "已恢复跟随插件配置" : "自动任务已保存";
+  setStatus(pending, "");
+  noteResult("schedResult", pending, "");
+  return api("/schedule", "POST", payload).then(function(data){
+    releaseButtons(buttons);
     if (state.status) { state.status.schedule = data.schedule; }
     renderSchedule();
-    setStatus(reset ? "已恢复跟随插件配置" : "自动任务已保存", "ok");
-    return load({ refreshBalances: false });
-  }).catch(function(err){
-    setStatus(err.message, "err");
-  }).then(function(){
-    button.disabled = false;
-  });
+    setStatus(saved, "ok");
+    noteResult("schedResult", saved, "ok");
+    // A reload failure must not turn a successful save into an error banner.
+    return load({ refreshBalances: false }).then(function(){}, function(){});
+  }, function(err){
+    releaseButtons(buttons);
+    var reason = errorText(err, "保存失败，未收到可读原因");
+    setStatus(reason, "err");
+    noteResult("schedResult", "保存失败：" + reason + "（细节见插件日志或状态接口的 state_file_error）", "err");
+  }).then(function(){ releaseButtons(buttons); }, function(){ releaseButtons(buttons); });
 }
 
 function renderEvents(){
@@ -719,19 +789,19 @@ function saveAccount(){
     return;
   }
   var button = el("drawerSave");
+  var buttons = [button];
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
   el("drawerHint").textContent = "保存中…";
-  api("/account", "POST", payload).then(function(data){
+  return api("/account", "POST", payload).then(function(data){
+    releaseButtons(buttons);
     closeDrawer();
     state.banner = { kind: "info", text: "账号已保存：" + (payload.remark || data.name), dismiss: true };
-    return load();
-  }).catch(function(err){
-    el("drawerHint").textContent = err.message;
-  }).then(function(){
-    button.disabled = false;
-    button.removeAttribute("aria-busy");
-  });
+    return load().then(function(){}, function(){});
+  }, function(err){
+    releaseButtons(buttons);
+    el("drawerHint").textContent = errorText(err, "保存失败，未收到可读原因");
+  }).then(function(){ releaseButtons(buttons); }, function(){ releaseButtons(buttons); });
 }
 
 function deleteAccount(){
@@ -776,7 +846,7 @@ function renderCookieHelp(){
     link.href = site;
     link.target = "_blank";
     link.rel = "noopener";
-    link.textContent = site.replace(/^https?:\\/\\//, "");
+    link.textContent = site.replace(/^https?:\/\//, "");
     help.appendChild(link);
   } else {
     help.appendChild(document.createTextNode("AnyRouter"));
