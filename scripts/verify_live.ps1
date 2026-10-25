@@ -108,6 +108,10 @@ if ($null -eq $status2.__error) {
 }
 
 if (-not $SkipMutations) {
+    # The rest of the run is wrapped so the throwaway credential is always
+    # removed: leaving it behind shows up as a bogus account in the panel.
+    $script:tmpAccount = ""
+    try {
     Section "5. account import (writes a CPA auth file)"
     $name = "anyrouter-verify-$([guid]::NewGuid().ToString('N').Substring(0,8)).json"
     $saved = TryJson POST "/v0/management/$PluginId/account" @{
@@ -117,6 +121,7 @@ if (-not $SkipMutations) {
     }
     Check "account saved" ($saved.ok -eq $true) ("$($saved.name) $($saved.message)")
     $name = $saved.name
+    $script:tmpAccount = $name
 
     $accounts = TryJson GET "/v0/management/$PluginId/accounts"
     if ($null -eq $accounts.__error) {
@@ -189,6 +194,18 @@ if (-not $SkipMutations) {
     if ($null -eq $events.__error) {
         Check "events recorded" (($events.events | Measure-Object).Count -gt 0)
         $events.events | Select-Object -First 6 | ForEach-Object { Write-Host ("         [{0}] {1} {2} - {3}" -f $_.at, $_.kind, $_.account, $_.message) }
+    }
+    } finally {
+        # auth-files stays on the v0 management prefix; it is not re-exposed under v8.
+        if ($script:tmpAccount) {
+            try {
+                $auth = @{ Authorization = "Bearer $Key"; "X-Management-Key" = $Key }
+                Invoke-RestMethod -Method Delete -Uri "$BaseUrl/v0/management/auth-files?name=$($script:tmpAccount)" -Headers $auth | Out-Null
+                Write-Host "         cleaned up the temporary account $($script:tmpAccount)"
+            } catch {
+                Write-Host "         could not remove $($script:tmpAccount): $($_.Exception.Message)" -ForegroundColor Yellow
+            }
+        }
     }
 }
 

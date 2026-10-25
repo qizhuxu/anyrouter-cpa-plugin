@@ -67,6 +67,18 @@ print($2)
 " "$1"
 }
 
+# The throwaway credential created in step 5 must never outlive the run: a
+# leftover auth file shows up as a bogus account in the panel (host route:
+# auth-files stays on the v0 management prefix, it is not re-exposed under v8).
+cleanup() {
+  if [ -n "${NAME:-}" ]; then
+    curl -sS -o /dev/null -X DELETE "$BASE_URL/v0/management/auth-files?name=$NAME" \
+      -H "Authorization: Bearer $KEY" -H "X-Management-Key: $KEY" 2>/dev/null || true
+    echo "         cleaned up the temporary account $NAME"
+  fi
+}
+trap cleanup EXIT
+
 say "1. binary + plugin registration"
 INFO=$(curl -sS -D /tmp/anyrouter_headers.$$ -o /tmp/anyrouter_plugins.$$ "$BASE_URL/v8/management/plugins" \
   -H "Authorization: Bearer $KEY" -H "X-Management-Key: $KEY" 2>/dev/null; cat /tmp/anyrouter_plugins.$$)
