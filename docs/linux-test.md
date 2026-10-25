@@ -154,6 +154,26 @@ docker run -d --name anyrouter-cpa --restart unless-stopped \
 
 上游报文差异不影响行为：插件的失败分类以 HTTP 状态码为准，原文只作为提示透出（这正是上次把"缺头"误报成"Cookie 过期"后加的改进）。**时区差异需要显式配置**：在 UTC 主机上保持 `timezone: Local`，`checkin_time: 08:00` 会在 08:00 UTC（= 16:00 北京）触发；建议直接写 `timezone: "Asia/Shanghai"`。
 
+## v0.1.3 复验（2026-10-25）
+
+用户报"改完定时签到点保存按钮不回弹、刷新也没保存"，根因在面板脚本里（未定义的 `setStatus` + v0.1.2 混进去的坏正则），不是平台差异。修好后在两端重新验了一遍：
+
+| 项目 | 结果 |
+|---|---|
+| 服务器部署 | `deploy_linux.sh` 从 main 重拉 → 单测通过（CGO=0，现 57 项）→ 构建 → `dlopen: OK` → 装到 `~/anyrouter-cpa/plugins/anyrouter.so` → 容器重启后 `plugin registered … version=0.1.3` |
+| `verify_live.sh`（8317） | 11 组全部通过 |
+| 已部署面板 | `http://127.0.0.1:8317/v0/resource/plugins/anyrouter/panel` 200，56,163 字节，sha256 `80037cf9548501f3bbe068d63358ad6bb1410f0f2702608f8105a171ecc51d0c` |
+| 已部署面板 JS | 从线上 HTML 抽出 `<script>`（35,168 字节）→ `node --check` OK → `panel_schedule_test.js --from-html` **6 例全过**（保存成功/被拒/原因 undefined/非法输入/未定义引用审计/errorText） |
+| 真账号自动签到 | 部署里那条主号当天由**宿主内自动任务**签到成功：`last_checkin_message=签到成功，获得 $25 额度`（08:18 +08:00，配置 `checkin_time: 08:00` / TZ=Asia/Shanghai） |
+| Windows 实例 | `plugins/anyrouter.dll` 换成 v0.1.3 后 `plugin registered … version=0.1.3`，两个真账号（170543 / 75591）均 `今日已签到`，余额 `$2,390.95` / `$848.12`，`verify_live.ps1` 11 组通过、`panel_schedule_test.js --from-url` 6 例通过 |
+
+两个踩坑记录：
+
+- **别用 PowerShell 管道取线上 HTML**：`ssh … "curl …" | Set-Content` 会按控制台编码解码，56,163 字节变成 54,794 字节且中文全成乱码，行为测试会以"instrumentation marker changed?"失败——那是取样错误，不是插件问题。用 `curl -o` 落盘再 `scp`（或让远端 `curl` 直接 `-o`）拿到的字节与 `sha256sum` 一致。
+- **实测脚本要自己清理**：`verify_live.sh` / `verify_live.ps1` 建的占位账号原来不删，跑一次就在部署里留一个 `anyrouter-verify-<timestamp>.json`（面板上多出一个签到失败的账号，服务器部署上确实出现过）。现在 sh 用 `trap cleanup EXIT`、ps1 用 `try/finally` 删除。
+
+
+
 ## 未覆盖
 
 - systemd / 开机自启（部署用的是容器 `--restart unless-stopped`，已实测重启自恢复）、arm64 产物、`prefers-reduced-motion` 的媒体模拟。

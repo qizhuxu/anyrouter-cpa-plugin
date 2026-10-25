@@ -198,7 +198,7 @@ plugins:
 
 ### 端到端实测（真实 CPA 进程 + 真实网络）
 
-用一份独立配置（`CPA相关/cpa-test/config.anyrouter-verify.yaml`，端口 8319、独立 `auths-anyrouter-verify/`）启动 `cli-proxy-api.exe`，运行 `scripts/verify_live.ps1`：**11 组检查全部通过**。
+用一份独立配置（`CPA源码和win测试环境与插件开发文档/win测试环境/cpa-test/config.anyrouter-verify.yaml`，端口 8319、独立 `auths-anyrouter-verify/`）启动 `cli-proxy-api.exe`，运行 `scripts/verify_live.ps1`：**11 组检查全部通过**。
 
 | # | 检查 | 实测结果 |
 |---|---|---|
