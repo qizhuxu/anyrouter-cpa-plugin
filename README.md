@@ -104,7 +104,7 @@ plugins:
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `base_url` | string | `https://anyrouter.top` | 站点根：挑战页与默认接口都由此派生 |
-| `checkin_url` | string | 空 → `{base_url}/api/user/sign_in` | 签到接口（需要走镜像时可填完整地址） |
+| `checkin_url` | string | 空 → `{base_url}/api/user/checkin` | 签到接口（旧站会自动回退 `/api/user/sign_in`；走镜像时可填完整地址） |
 | `balance_url` | string | 空 → `{base_url}/api/user/self` | 余额接口 |
 | `user_agent` | string | Chrome 143 UA | 请求 UA |
 | `challenge_enabled` | bool | `true` | 是否自动执行挑战页并缓存 `acw_sc__v2` |
@@ -121,7 +121,25 @@ plugins:
 
 非法值不会静默取默认：`loadConfig` 会拒绝并让 `plugin.register` 返回 `invalid_config`，同时保留上一份配置继续服务。
 
-**代理怎么选**（国内直连 anyrouter.top 不通时）：
+### 从 v0.1.x 升级到 v0.2.0（AnyRouter 已升级到 New API v1.0.0）
+
+2026-12 起 AnyRouter 升级到 New API v1.0.0-rc.52，三处变化会让 v0.1.x 的签到失败（典型报错 `签到失败 HTTP 404: Invalid URL (POST /api/user/sign_in)`，或 `401 Unauthorized, invalid access token`）：
+
+| 变化 | 旧版 | 新版 |
+|---|---|---|
+| 签到接口 | `POST /api/user/sign_in` | `POST /api/user/checkin` |
+| 登录凭证 | 长期有效的 `session` Cookie | 短时 `access_token`（`Authorization: Bearer`），由 `new_api_refresh` Cookie 换取并每次轮换 |
+| 签到响应 | `{success, message}` | `{success, message, data:{quota_awarded, checkin_date}}` |
+
+v0.2.0 的做法：
+
+1. `checkin_url` 默认改为 `{base_url}/api/user/checkin`；该路径返回 404 时自动回退到 `/api/user/sign_in`，所以旧站/镜像仍然可用。
+2. 账号新增 `access_token` 字段（`nap_` 开头，推荐）：控制台「个人设置 → 访问令牌」生成，长期有效、不随浏览器退出失效。
+3. 也可以只填 `new_api_refresh` Cookie：插件在需要时用 `POST /api/user/auth/refresh` 换 `access_token`，并把轮换后的 Cookie 写回凭证文件。
+4. **旧的 `session` Cookie 在新站已不被接受**：请重新登录 AnyRouter 后按上面第 2 或第 3 条更新账号；面板的失败提示会直接说明这一点。
+5. 已签到识别兼容新站 `Already checked in today`；签到成功提示带 `$` 金额（按 `quota_per_unit` 换算）。
+
+### 代理怎么选（国内直连 anyrouter.top 不通时）
 
 1. **首选：宿主配一次**。留空 `proxy_url` 即可——插件所有请求都经 `host.http.do`，宿主按"请求级 → 凭证级 → **配置级 `requests.proxy-url`**"解析（源码 `internal/pluginhost/http_bridge.go`）。好处是代理、请求日志、TLS 策略都在一处，也是本机与服务器实测走的路径。
 2. **需要给 AnyRouter 单独一条出口时**：配 `proxy_url`（账号级 `proxy_url` 优先于插件级）。此时插件用自有 `net/http` 客户端（支持 `http/https/socks5/socks5h`），日志会记一行说明该路径不经过宿主日志与传输策略。
@@ -182,9 +200,9 @@ plugins:
 
 ## 7. 验证记录（本机实测）
 
-### 单元测试（`CGO_ENABLED=0 go test ./...`，36 项全过）
+### 单元测试（`CGO_ENABLED=0 go test ./...`，65 项全过）
 
-覆盖：真实挑战页夹具求解、策略优先级、规范算法与 JS 执行结果一致、反调试陷阱裁剪、unbox 置换表、缓存 TTL、签到分类 8 例、余额解析 3 例（含非 JSON 与 `success=false`）、额度映射（含 0 总量不除零）、路由归一化、路由声明完整性、面板自包含性、auth.parse 认领/拒绝、宿主回调解码与 `host.http.do` 线上字段名、请求超时兜底、Cookie 头拼接（含尾随分号边界）、**用户 ID 推导（合成会话 Cookie + 6 种异常形状拒绝 + 未知时不发头）**、**诊断脱敏（Cookie 值与 acw 均被抹除）**、定时任务到期判定与下次时间、脱敏与文件名清洗、**面板结构与可访问性锚点（内联样式/令牌/等宽数字/减少动效/aria-live/对话框语义/焦点环/窄屏/状态参数/空状态与忙碌态标记）**。
+覆盖：真实挑战页夹具求解、策略优先级、规范算法与 JS 执行结果一致、反调试陷阱裁剪、unbox 置换表、缓存 TTL、签到分类（含 New API v1.0.0 的 `quota_awarded`/`Already checked in today`）、余额解析、额度映射、路由归一化、面板自包含性、auth.parse 认领/拒绝、宿主回调解码与 `host.http.do` 线上字段名、请求超时兜底、Cookie 头拼接、用户 ID 推导、诊断脱敏、定时任务到期判定、脱敏与文件名清洗、**v0.2.0 新增：refresh Cookie → access_token 交换与缓存、401 后刷新令牌并重放请求、`sign_in`↔`checkin` 端点回退、`authKind` 判定**、面板结构与可访问性锚点。
 
 ### 跨引擎交叉验证
 
@@ -260,11 +278,11 @@ pwsh -File scripts\verify_live.ps1 -BaseUrl http://127.0.0.1:8319 -Key anyrouter
 
 ## 8. 已知限制
 
-- **凭证文件里是明文 Cookie**（与其它 CPA 凭证文件一致，宿主以 0600 写入）。谁能读 `auths/` 谁就能拿到会话；请自行保护该目录。面板的「编辑」抽屉会回显完整 Cookie（本机浏览器内，走带管理密钥的管理路由），因此**取证截图不要停在编辑态**——本仓库的截图一律用「新增」空表单。
+- **凭证文件里是明文登录凭证**（Cookie 或访问令牌，与其它 CPA 凭证文件一致，宿主以 0600 写入）。谁能读 `auths/` 谁就能拿到账号；请自行保护该目录。面板的「编辑」抽屉会回显完整凭证（本机浏览器内，走带管理密钥的管理路由），因此**取证截图不要停在编辑态**——本仓库的截图一律用「新增」空表单。
 - **时区要显式写**：`timezone: Local` 跟随宿主进程时区。云主机与容器常是 UTC（实测的 AWS 主机就是 UTC，而官方镜像内是 `Asia/Shanghai`），此时 `checkin_time: 08:00` 会按 UTC 触发，建议直接写 `timezone: "Asia/Shanghai"`。
 - **余额是快照**：面板显示的读数可能比此刻旧，超过刷新间隔时会自动刷新；凭证页在实时读取失败时展示旧值并在描述里注明。
 - **删除账号不由插件完成**（无对应宿主回调），面板走宿主的 `auth-files` 接口。
-- **签到接口按镜像可覆盖**：默认打 `{base_url}/api/user/sign_in`；原脚本默认走 `blog.zhx47.top` 镜像，如需一致就显式配 `checkin_url`。
+- **签到接口按站点版本自动选择**：默认打 `{base_url}/api/user/checkin`（New API v1.0.0），404 时自动回退 `{base_url}/api/user/sign_in`（旧站/镜像）；原脚本默认走 `blog.zhx47.top` 镜像，如需一致就显式配 `checkin_url`。
 - **额度换算比例是配置项**：`quota_per_unit` 默认 500000，若站点改过比例需自行调整，面板与 CPA 凭证页都按它换算美元。
 - **upstream 返回 HTTP 200 但结构变化**时签到会落到「结果未知」而不是猜成功——这是有意为之。
 - 面板的批量签到是顺序执行，账号很多时请求会较长（每个账号一次上游请求）。
@@ -335,7 +353,8 @@ zip 根目录直接放 `anyrouter.dll`（不能带子目录），`checksums.txt`
 | 改了代码但行为没变 | Windows 影子副本：必须重启或走卸载接口 |
 | 面板一直提示"请先填写并保存 CPA 管理密钥" | 正常，填一次即可；密钥只存在浏览器里 |
 | 挑战页取不到 Cookie | 检查 CPA 的 `requests.proxy-url` 能否访问 `base_url`；`/anyrouter/challenge/refresh` 会返回具体原因 |
-| 签到全部 401 | Cookie 失效，从浏览器重新复制完整 Cookie 头更新账号 |
+| 签到 404 且提示 `Invalid URL (POST /api/user/sign_in)` | AnyRouter 已升级到 New API v1.0.0（签到改为 `/api/user/checkin`）；把插件升级到 v0.2.0，它会自动用新路径并回退旧路径 |
+| 签到/余额全部 401 并提示 `Unauthorized, invalid access token` | 新站不再接受旧的 `session` Cookie：重新登录后「个人设置 → 访问令牌」生成 `nap_` 令牌，或复制 `new_api_refresh` Cookie 更新账号 |
 | 余额 401 且提示 `未提供 New-Api-User` / `与登录用户不匹配` | new-api 要求用户 ID 头。插件默认从会话 Cookie 自动推导；若站点改了会话格式导致推导失败，打开浏览器 DevTools → Network → 任意 `api/user/...` 请求 → 复制请求头 `New-Api-User` 的值，填进面板该账号的「用户 ID」 |
 | 面板显示“用户 ID（自动推导）”但数值不对 | 说明站点换了会话格式，按上一行手填正确值即可（手填值优先） |
 | 容器里跑 CPA，宿主机访问管理 API 返回 `403 remote management disabled` | `management.allow-remote` 默认 `false`，宿主经 Docker 网桥被视作远端；在容器用的配置里设为 `true`。面板资源页不受影响，照常能打开 |

@@ -10,7 +10,7 @@ import (
 
 const (
 	pluginID      = "anyrouter"
-	pluginVersion = "0.1.3"
+	pluginVersion = "0.2.0"
 	pluginAuthor  = "qizhuxu"
 	// pluginRepo must not be empty: the host rejects a registration whose
 	// metadata carries no repository URL (internal/pluginhost validPlugin).
@@ -110,7 +110,7 @@ func registration() map[string]any {
 					Name:        "checkin_url",
 					Type:        pluginapi.ConfigFieldTypeString,
 					Default:     "",
-					Description: "签到接口地址，留空则使用 {base_url}/api/user/sign_in。",
+					Description: "签到接口地址，留空则使用 {base_url}/api/user/checkin；旧站会自动回退到 /api/user/sign_in。",
 				},
 				{
 					Name:        "balance_url",

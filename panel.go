@@ -106,9 +106,14 @@ const panelShellBody = `<div class="app" id="app" data-need-key="1" data-key-ope
       <input id="f-remark" placeholder="例如：主号（可留空）">
     </div>
     <div class="field">
-      <label for="f-cookie">登录凭证（Cookie）</label>
-      <textarea id="f-cookie" spellcheck="false" placeholder="session=…"></textarea>
-      <div class="help" id="cookieHelp">浏览器登录 AnyRouter 后，开发者工具 → 网络 → 任意请求 → 请求标头里的 Cookie 整条复制。</div>
+      <label for="f-cookie">登录 Cookie</label>
+      <textarea id="f-cookie" spellcheck="false" placeholder="new_api_refresh=…（旧站是 session=…）"></textarea>
+      <div class="help" id="cookieHelp">浏览器登录 AnyRouter 后，开发者工具 → 应用 → Cookie 里复制 new_api_refresh 的值，或网络面板里整条 Cookie。</div>
+    </div>
+    <div class="field">
+      <label for="f-token">访问令牌（推荐，可留空）</label>
+      <input id="f-token" spellcheck="false" placeholder="nap_…" autocomplete="off">
+      <div class="help">AnyRouter v1.0.0 起推荐用访问令牌：控制台「个人设置 → 访问令牌」生成，优先于 Cookie，不随浏览器退出失效。</div>
     </div>
     <div class="grid2">
       <div class="field">

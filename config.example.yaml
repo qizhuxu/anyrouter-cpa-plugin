@@ -14,7 +14,7 @@ plugins:
       # 站点根地址：挑战页与默认的余额接口都从这里派生
       base_url: "https://anyrouter.top"
 
-      # 签到接口。留空则用 {base_url}/api/user/sign_in。
+      # 签到接口。留空则用 {base_url}/api/user/checkin（旧站自动回退 sign_in）。
       # 脚本原先默认走镜像 https://blog.zhx47.top/anyrouter，需要时填完整地址。
       checkin_url: ""
 

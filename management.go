@@ -447,6 +447,8 @@ func handleAccountDetail(req managementRequest) managementResponse {
 	payload := map[string]any{
 		"account":        view,
 		"cookie":         account.File.Cookie,
+		"access_token":   account.File.AccessToken,
+		"auth_kind":      account.authKind(),
 		"user_id":        resolveUserID(account),
 		"user_id_source": userIDSource(account),
 		"proxy_url":      account.File.ProxyURL,
@@ -459,15 +461,16 @@ func handleAccountDetail(req managementRequest) managementResponse {
 }
 
 type accountSaveRequest struct {
-	Name       string `json:"name"`
-	Remark     string `json:"remark"`
-	Cookie     string `json:"cookie"`
-	UserID     string `json:"user_id"`
-	ProxyURL   string `json:"proxy_url"`
-	BaseURL    string `json:"base_url"`
-	CheckinURL string `json:"checkin_url"`
-	BalanceURL string `json:"balance_url"`
-	Disabled   *bool  `json:"disabled"`
+	Name        string `json:"name"`
+	Remark      string `json:"remark"`
+	Cookie      string `json:"cookie"`
+	AccessToken string `json:"access_token"`
+	UserID      string `json:"user_id"`
+	ProxyURL    string `json:"proxy_url"`
+	BaseURL     string `json:"base_url"`
+	CheckinURL  string `json:"checkin_url"`
+	BalanceURL  string `json:"balance_url"`
+	Disabled    *bool  `json:"disabled"`
 }
 
 // userIDSource explains where the New-Api-User value came from, so the panel can
@@ -497,8 +500,9 @@ func handleAccountSave(req managementRequest) managementResponse {
 	}
 	body.Remark = strings.TrimSpace(body.Remark)
 	body.Cookie = strings.TrimSpace(body.Cookie)
-	if body.Cookie == "" {
-		return jsonError(http.StatusBadRequest, "invalid_request", "cookie 不能为空")
+	body.AccessToken = strings.TrimSpace(body.AccessToken)
+	if body.Cookie == "" && body.AccessToken == "" {
+		return jsonError(http.StatusBadRequest, "invalid_request", "登录 Cookie 和访问令牌至少要填一个")
 	}
 	if _, errLoad := accounts(1 * time.Second); errLoad != nil {
 		return jsonError(http.StatusBadGateway, "host_unavailable", "读取 CPA 凭证失败: "+errLoad.Error())
@@ -528,6 +532,7 @@ func handleAccountSave(req managementRequest) managementResponse {
 		file.Note = body.Remark
 	}
 	file.Cookie = body.Cookie
+	file.AccessToken = body.AccessToken
 	file.UserID = strings.TrimSpace(body.UserID)
 	file.ProxyURL = strings.TrimSpace(body.ProxyURL)
 	if errProxy := validateProxySetting(file.ProxyURL); errProxy != nil {
@@ -542,7 +547,7 @@ func handleAccountSave(req managementRequest) managementResponse {
 	if errSave := saveAccountFile(name, file); errSave != nil {
 		return jsonError(http.StatusBadGateway, "save_failed", "保存账号失败: "+errSave.Error())
 	}
-	hostLogf("info", "账号已保存 name=%s cookie_fields=%d", name, cookieValueCount(file.Cookie))
+	hostLogf("info", "账号已保存 name=%s cookie_fields=%d has_token=%t", name, cookieValueCount(file.Cookie), file.AccessToken != "")
 	recordEvent("info", "account", name, "账号已保存")
 	return jsonResponse(http.StatusOK, map[string]any{"ok": true, "name": name})
 }

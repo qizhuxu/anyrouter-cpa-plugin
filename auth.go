@@ -76,7 +76,7 @@ func handleAuthLoginStart(request []byte) ([]byte, error) {
 
 	metadata := map[string]any{
 		"flow":  "cookie-import",
-		"steps": "在浏览器登录后，从 DevTools → Network 复制任意 api/user 请求的完整 Cookie 请求头，粘贴到插件面板的「新增账号」表单。",
+		"steps": "在浏览器登录后，到「个人设置 → 访问令牌」生成一个令牌（推荐，nap_ 开头）；或从 DevTools → Application → Cookies 复制 new_api_refresh 的值。粘贴到插件面板的「新增账号」表单。",
 	}
 	if panelPath := knownPanelPath(); panelPath != "" {
 		metadata["panel_path"] = panelPath
@@ -105,7 +105,7 @@ func handleAuthLoginPoll(request []byte) ([]byte, error) {
 	cfg := currentConfig()
 	message := "AnyRouter 不支持交互式登录：请在 " +
 		strings.TrimRight(firstNonEmpty(cfg.BaseURL, defaultBaseURL), "/") +
-		" 登录后，把浏览器 Cookie 粘贴到插件面板的「新增账号」表单完成导入。"
+		" 登录后，把「个人设置 → 访问令牌」生成的令牌（推荐）或 new_api_refresh Cookie 粘贴到插件面板的「新增账号」表单完成导入。"
 	if panelPath := knownPanelPath(); panelPath != "" {
 		message += "（面板：" + panelPath + "）"
 	}

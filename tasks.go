@@ -257,6 +257,8 @@ type accountView struct {
 	CookieHint         string       `json:"cookie_hint"`
 	CookieFields       int          `json:"cookie_fields"`
 	HasCookie          bool         `json:"has_cookie"`
+	HasToken           bool         `json:"has_token"`
+	AuthKind           string       `json:"auth_kind"`
 	UserID             string       `json:"user_id"`
 	UserIDSource       string       `json:"user_id_source"`
 	ProxyURL           string       `json:"proxy_url"`
@@ -333,6 +335,8 @@ func buildAccountViews(list []*Account, cfg Config) []accountView {
 			CookieHint:         maskSecret(account.File.Cookie),
 			CookieFields:       cookieValueCount(account.File.Cookie),
 			HasCookie:          strings.TrimSpace(account.File.Cookie) != "",
+			HasToken:           strings.TrimSpace(account.File.AccessToken) != "",
+			AuthKind:           account.authKind(),
 			UserID:             resolveUserID(account),
 			UserIDSource:       userIDSource(account),
 			ProxyURL:           account.File.ProxyURL,

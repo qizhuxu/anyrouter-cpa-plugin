@@ -16,7 +16,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if cfg.BaseURL != defaultBaseURL {
 		t.Fatalf("BaseURL = %q, want %q", cfg.BaseURL, defaultBaseURL)
 	}
-	if cfg.CheckinURL != defaultBaseURL+"/api/user/sign_in" {
+	if cfg.CheckinURL != defaultBaseURL+"/api/user/checkin" {
 		t.Fatalf("CheckinURL = %q", cfg.CheckinURL)
 	}
 	if cfg.BalanceURL != defaultBaseURL+"/api/user/self" {
@@ -101,7 +101,7 @@ func TestCheckinURLDefaultsToBaseWhenOnlyBaseChanges(t *testing.T) {
 	if errLoad != nil {
 		t.Fatalf("loadConfig: %v", errLoad)
 	}
-	if cfg.CheckinURL != "https://mirror.example.com/anyrouter/api/user/sign_in" {
+	if cfg.CheckinURL != "https://mirror.example.com/anyrouter/api/user/checkin" {
 		t.Fatalf("CheckinURL = %q", cfg.CheckinURL)
 	}
 }

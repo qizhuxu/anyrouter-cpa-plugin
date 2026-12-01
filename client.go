@@ -306,8 +306,12 @@ func (c *anyrouterClient) headers(account *Account, target string, challenge str
 	// new-api (AnyRouter runs on it) rejects most dashboard endpoints unless the
 	// caller repeats the numeric user id in this header, even with a valid
 	// session cookie. Check-in does not need it; the balance endpoint does.
+	// Accounts on v1.0.0+ authenticate with a bearer token instead, which already
+	// identifies the user.
 	if account != nil {
-		if userID := resolveUserID(account); userID != "" {
+		if token := strings.TrimSpace(account.File.AccessToken); token != "" {
+			header.Set("authorization", "Bearer "+token)
+		} else if userID := resolveUserID(account); userID != "" {
 			header.Set("New-Api-User", userID)
 		}
 	}
@@ -431,8 +435,28 @@ func (c *anyrouterClient) challengePageCandidates(target string, fresh bool) []s
 }
 
 // apiRequest performs one API call, retrying once after re-solving the
-// challenge when the upstream answers with the interstitial instead of JSON.
+// challenge when the upstream answers with the interstitial instead of JSON,
+// and once more after minting a fresh bearer token when a 401 rejected it.
 func (c *anyrouterClient) apiRequest(method, target string, account *Account, body []byte) (pluginapi.HTTPResponse, error) {
+	resp, errDo := c.apiRequestOnce(method, target, account, body)
+	if errDo != nil {
+		return resp, errDo
+	}
+	if resp.StatusCode == http.StatusUnauthorized && account != nil &&
+		strings.TrimSpace(account.File.AccessToken) == "" && refreshTokenValue(account.File.Cookie) != "" {
+		hostLogf("info", "访问令牌被拒绝，刷新后重试 account=%s", account.Name)
+		if _, errRefresh := c.bearerToken(account, true); errRefresh != nil {
+			hostLogf("warn", "刷新访问令牌失败: %v", errRefresh)
+			return resp, nil
+		}
+		return c.apiRequestOnce(method, target, account, body)
+	}
+	return resp, nil
+}
+
+// apiRequestOnce performs one API call, retrying after re-solving the challenge
+// when the upstream answers with the interstitial instead of JSON.
+func (c *anyrouterClient) apiRequestOnce(method, target string, account *Account, body []byte) (pluginapi.HTTPResponse, error) {
 	parsed, _ := url.Parse(target)
 	host := ""
 	if parsed != nil {
@@ -449,10 +473,16 @@ func (c *anyrouterClient) apiRequest(method, target string, account *Account, bo
 	for attempt := 0; attempt < attempts; attempt++ {
 		fresh := attempt > 0
 		challenge := c.ensureChallenge(target, account, fresh)
+		headers := c.headers(account, target, challenge, len(body) > 0)
+		if token, errToken := c.bearerToken(account, false); errToken != nil {
+			hostLogf("warn", "获取访问令牌失败: %v", errToken)
+		} else if token != "" {
+			headers.Set("authorization", "Bearer "+token)
+		}
 		resp, errDo := c.do(pluginapi.HTTPRequest{
 			Method:  method,
 			URL:     target,
-			Headers: c.headers(account, target, challenge, len(body) > 0),
+			Headers: headers,
 			Body:    body,
 		}, account)
 		if errDo != nil {
@@ -473,22 +503,32 @@ func (c *anyrouterClient) apiRequest(method, target string, account *Account, bo
 	return lastResp, nil
 }
 
-// checkin performs POST /api/user/sign_in for one account.
+// checkin performs POST /api/user/checkin (New API v1.0.0) for one account,
+// falling back to the legacy POST /api/user/sign_in when the configured path
+// does not exist on the deployment.
 func (c *anyrouterClient) checkin(account *Account) checkinOutcome {
-	target := account.effectiveCheckinURL(c.cfg)
-	resp, errDo := c.apiRequest(http.MethodPost, target, account, nil)
-	if errDo != nil {
-		return checkinOutcome{
-			Status:  checkinFailed,
-			Message: "请求异常: " + errDo.Error(),
-			At:      time.Now(),
+	targets := account.checkinCandidates(c.cfg)
+	var outcome checkinOutcome
+	for index, target := range targets {
+		resp, errDo := c.apiRequest(http.MethodPost, target, account, nil)
+		if errDo != nil {
+			return checkinOutcome{
+				Status:  checkinFailed,
+				Message: "请求异常: " + errDo.Error(),
+				At:      time.Now(),
+			}
 		}
-	}
-	outcome := classifySignIn(resp.StatusCode, resp.Body)
-	if c.cfg.Debug {
-		hostLogf("debug", "签到返回 account=%s status=%d content_type=%q outcome=%s body=%s",
-			account.Name, resp.StatusCode, resp.Headers.Get("content-type"), outcome.Status,
-			truncate(redactCredentials(string(resp.Body), account), 400))
+		outcome = classifySignIn(resp.StatusCode, resp.Body)
+		if c.cfg.Debug {
+			hostLogf("debug", "签到返回 account=%s url=%s status=%d content_type=%q outcome=%s body=%s",
+				account.Name, target, resp.StatusCode, resp.Headers.Get("content-type"), outcome.Status,
+				truncate(redactCredentials(string(resp.Body), account), 400))
+		}
+		if resp.StatusCode == http.StatusNotFound && index < len(targets)-1 {
+			hostLogf("info", "签到端点 %s 返回 404，改用 %s 重试", target, targets[index+1])
+			continue
+		}
+		return outcome
 	}
 	return outcome
 }
@@ -505,9 +545,9 @@ func classifySignIn(statusCode int, body []byte) checkinOutcome {
 		outcome.Status = checkinFailed
 		detail := truncate(extractUpstreamMessage(body), 160)
 		if detail == "" {
-			outcome.Message = "签到接口拒绝该 Cookie（HTTP 401），请在面板更新该账号的 Cookie"
+			outcome.Message = "签到被拒绝（HTTP 401）：登录态已失效，请重新登录 AnyRouter 后用访问令牌或 new_api_refresh Cookie 更新该账号"
 		} else {
-			outcome.Message = "签到接口拒绝该 Cookie（HTTP 401）：" + detail
+			outcome.Message = "签到被拒绝（HTTP 401）：" + detail + "（登录态可能已失效，请更新访问令牌或 Cookie）"
 		}
 		return outcome
 	}
@@ -528,7 +568,10 @@ func classifySignIn(statusCode int, body []byte) checkinOutcome {
 	var payload struct {
 		Success *bool  `json:"success"`
 		Message string `json:"message"`
-		Data    any    `json:"data"`
+		Data    struct {
+			QuotaAwarded float64 `json:"quota_awarded"`
+			CheckinDate  string  `json:"checkin_date"`
+		} `json:"data"`
 	}
 	if errUnmarshal := json.Unmarshal(body, &payload); errUnmarshal != nil {
 		outcome.Status = checkinUnknown
@@ -546,14 +589,39 @@ func classifySignIn(statusCode int, body []byte) checkinOutcome {
 		return outcome
 	}
 	if *payload.Success {
-		if message == "" {
+		// New API v1.0.0 answers
+		// {"success":true,"message":"Check-in successful",
+		//  "data":{"quota_awarded":N,"checkin_date":"YYYY-MM-DD"}}.
+		if payload.Data.QuotaAwarded > 0 {
+			outcome.Status = checkinSuccess
+			outcome.Message = formatCheckinReward(payload.Data.QuotaAwarded, currentConfig())
+			outcome.OK = true
+			return outcome
+		}
+		if message == "" && payload.Data.CheckinDate == "" {
+			// The legacy /api/user/sign_in answers an empty message when the
+			// account already checked in today.
 			outcome.Status = checkinAlready
 			outcome.Message = "今日已签到"
 			outcome.OK = true
 			return outcome
 		}
+		if message == "" || strings.EqualFold(message, "Check-in successful") {
+			outcome.Status = checkinSuccess
+			outcome.Message = "签到成功"
+			outcome.OK = true
+			return outcome
+		}
 		outcome.Status = checkinSuccess
 		outcome.Message = message
+		outcome.OK = true
+		return outcome
+	}
+	// "Already checked in today" is the idempotent success case: the scheduler
+	// retries a failed day, so a second attempt must not turn the record red.
+	if isAlreadyCheckedIn(message) {
+		outcome.Status = checkinAlready
+		outcome.Message = "今日已签到"
 		outcome.OK = true
 		return outcome
 	}
@@ -564,6 +632,30 @@ func classifySignIn(statusCode int, body []byte) checkinOutcome {
 		outcome.Message = "签到失败: " + truncate(string(body), 200)
 	}
 	return outcome
+}
+
+// isAlreadyCheckedIn recognises the upstream "you already checked in" answer in
+// both the English (v1.0.0) and Chinese (legacy) wordings.
+func isAlreadyCheckedIn(message string) bool {
+	lower := strings.ToLower(strings.TrimSpace(message))
+	if strings.Contains(lower, "already checked in") {
+		return true
+	}
+	return strings.Contains(message, "已签到") || strings.Contains(message, "重复签到")
+}
+
+// formatCheckinReward turns the quota awarded by the upstream into the same
+// human wording the legacy site used ("$25"), using the configured quota unit.
+func formatCheckinReward(quota float64, cfg Config) string {
+	perUnit := cfg.QuotaPerUnit
+	if perUnit <= 0 {
+		perUnit = defaultQuotaPerUnit
+	}
+	dollars := quota / perUnit
+	if dollars >= 0.01 {
+		return fmt.Sprintf("签到成功，获得 $%.2f", dollars)
+	}
+	return fmt.Sprintf("签到成功，获得 %.0f 额度", quota)
 }
 
 // extractUpstreamMessage digs a human readable message out of an arbitrary
@@ -613,9 +705,9 @@ func (c *anyrouterClient) balance(account *Account) (*balanceInfo, error) {
 		case strings.Contains(detail, "New-Api-User"):
 			return nil, fmt.Errorf("站点要求 New-Api-User 头（用户 ID），当前值未被接受：%s。请在面板该账号的「用户 ID」里填写正确值", detail)
 		case detail == "":
-			return nil, fmt.Errorf("余额接口拒绝该 Cookie（HTTP 401）：登录态可能已过期，请在面板更新该账号的 Cookie")
+			return nil, fmt.Errorf("余额接口拒绝了登录凭证（HTTP 401）：登录态可能已过期，请重新登录后用访问令牌或 new_api_refresh Cookie 更新该账号")
 		default:
-			return nil, fmt.Errorf("余额接口拒绝该 Cookie（HTTP 401）：%s", detail)
+			return nil, fmt.Errorf("余额接口拒绝了登录凭证（HTTP 401）：%s（登录态可能已过期，请更新访问令牌或 Cookie）", detail)
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

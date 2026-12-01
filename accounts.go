@@ -29,7 +29,14 @@ type accountFile struct {
 	Remark string `json:"remark,omitempty"`
 	Note   string `json:"note,omitempty"`
 	// Cookie is the browser Cookie header value of a logged-in AnyRouter session.
+	// New API v1.0.0 (AnyRouter's 2026-11 upgrade) no longer accepts the legacy
+	// "session" cookie; a "new_api_refresh" cookie kept here is exchanged for a
+	// short-lived bearer token on demand.
 	Cookie string `json:"cookie"`
+	// AccessToken is a New API dashboard access token (personal access token,
+	// "nap_" prefix). It is the preferred credential on v1.0.0+: no rotation and
+	// no browser session involved. Empty means "authenticate with Cookie".
+	AccessToken string `json:"access_token,omitempty"`
 	// UserID is the new-api "New-Api-User" header value. AnyRouter rejects the
 	// balance endpoint without it; when empty the plugin derives it from the
 	// session cookie.
@@ -138,6 +145,30 @@ func (a *Account) effectiveCheckinURL(cfg Config) string {
 	return cfg.CheckinURL
 }
 
+// checkinCandidates returns the check-in endpoints to try in order. New API
+// v1.0.0 renamed the endpoint from /api/user/sign_in to /api/user/checkin; the
+// plugin probes the configured one first and falls back to the other path so a
+// single account keeps working across the upgrade (and across mirrors).
+func (a *Account) checkinCandidates(cfg Config) []string {
+	primary := a.effectiveCheckinURL(cfg)
+	alternate := alternateCheckinURL(primary)
+	if alternate == "" || alternate == primary {
+		return []string{primary}
+	}
+	return []string{primary, alternate}
+}
+
+// alternateCheckinURL maps between the two known check-in paths.
+func alternateCheckinURL(raw string) string {
+	switch {
+	case strings.HasSuffix(raw, "/api/user/sign_in"):
+		return strings.TrimSuffix(raw, "/api/user/sign_in") + "/api/user/checkin"
+	case strings.HasSuffix(raw, "/api/user/checkin"):
+		return strings.TrimSuffix(raw, "/api/user/checkin") + "/api/user/sign_in"
+	}
+	return ""
+}
+
 func (a *Account) effectiveBalanceURL(cfg Config) string {
 	if a != nil && strings.TrimSpace(a.File.BalanceURL) != "" {
 		return strings.TrimSpace(a.File.BalanceURL)
@@ -146,6 +177,23 @@ func (a *Account) effectiveBalanceURL(cfg Config) string {
 }
 
 func (a *Account) enabled() bool { return a != nil && !a.File.Disabled }
+
+// authKind tells the panel which credential the account actually uses, so the
+// ledger can show "访问令牌" / "登录 Cookie" instead of guessing from a mask.
+func (a *Account) authKind() string {
+	switch {
+	case a == nil:
+		return "none"
+	case strings.TrimSpace(a.File.AccessToken) != "":
+		return "token"
+	case refreshTokenValue(a.File.Cookie) != "":
+		return "refresh_cookie"
+	case strings.TrimSpace(a.File.Cookie) != "":
+		return "session_cookie"
+	default:
+		return "none"
+	}
+}
 
 // accountRuntime keeps everything that does not belong in the auth file:
 // balances are volatile and are re-read on demand.

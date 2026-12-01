@@ -172,7 +172,7 @@ func loadConfig(raw []byte) (Config, error) {
 	cfg.BaseURL = normalizedBase
 
 	if cfg.CheckinURL == "" {
-		cfg.CheckinURL = cfg.BaseURL + "/api/user/sign_in"
+		cfg.CheckinURL = cfg.BaseURL + "/api/user/checkin"
 	} else if _, errCheckin := normalizeAbsoluteURL(cfg.CheckinURL); errCheckin != nil {
 		return Config{}, fmt.Errorf("checkin_url 无效: %w", errCheckin)
 	}

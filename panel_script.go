@@ -430,8 +430,8 @@ function emptyState(){
   wrap.appendChild(node("p", null, "账号以 CPA 凭证文件的形式保存，宿主的凭证列表里也能看到、能停用。"));
   var steps = node("ol", "steps");
   [
-    "在浏览器登录 AnyRouter，打开开发者工具 → 网络 → 任意请求，复制请求标头里的 Cookie 整条。",
-    "点上方「＋ 新增账号」，粘进「登录凭证」并保存。",
+    "在浏览器登录 AnyRouter，复制「个人设置 → 访问令牌」里生成的令牌（nap_ 开头，推荐），或复制 Cookie 里的 new_api_refresh。",
+    "点上方「＋ 新增账号」，把令牌或 Cookie 粘进去并保存。",
     "保存后即可签到与查看余额；每日自动签到按插件配置的时间执行。"
   ].forEach(function(text, index){
     var li = node("li");
@@ -455,6 +455,9 @@ function row(a, index){
   name.appendChild(node("div", "who", a.remark || a.name));
   var meta = node("div", "who-meta");
   if (a.user_id) { meta.appendChild(node("span", null, "用户 ID " + a.user_id + (a.user_id_source === "configured" ? "" : "（自动）"))); }
+  if (a.auth_kind === "token") { meta.appendChild(node("span", null, "访问令牌")); }
+  else if (a.auth_kind === "refresh_cookie") { meta.appendChild(node("span", null, "登录 Cookie")); }
+  else if (a.auth_kind === "session_cookie") { meta.appendChild(node("span", null, "旧版 Cookie")); }
   var stem = a.name.replace(/\.json$/i, "");
   if (stem !== (a.remark || "")) {
     var chip = node("span", "chip", a.name);
@@ -778,13 +781,14 @@ function saveAccount(){
     name: state.editing,
     remark: el("f-remark").value.trim(),
     cookie: el("f-cookie").value.trim(),
+    access_token: el("f-token").value.trim(),
     user_id: el("f-userid").value.trim(),
     proxy_url: el("f-proxy").value.trim(),
     base_url: el("f-base").value.trim(),
     disabled: el("f-disabled").checked
   };
-  if (!payload.cookie) {
-    el("drawerHint").textContent = "登录凭证不能为空";
+  if (!payload.cookie && !payload.access_token) {
+    el("drawerHint").textContent = "登录 Cookie 和访问令牌至少要填一个";
     el("f-cookie").focus();
     return;
   }
@@ -851,7 +855,7 @@ function renderCookieHelp(){
   } else {
     help.appendChild(document.createTextNode("AnyRouter"));
   }
-  help.appendChild(document.createTextNode(" 后，开发者工具 → 网络 → 任意请求 → 请求标头里的 Cookie 整条复制。"));
+  help.appendChild(document.createTextNode(" 后，在 Cookies 里复制 new_api_refresh 的值（或网络面板里整条 Cookie）。"));
 }
 
 function openDrawer(mode, name){
@@ -864,6 +868,7 @@ function openDrawer(mode, name){
   el("drawerHint").textContent = "";
   el("f-remark").value = "";
   el("f-cookie").value = "";
+  el("f-token").value = "";
   el("f-userid").value = "";
   el("f-base").value = "";
   el("f-proxy").value = "";
@@ -874,11 +879,12 @@ function openDrawer(mode, name){
       var account = data.account || {};
       el("f-remark").value = account.remark || "";
       el("f-cookie").value = data.cookie || "";
+      el("f-token").value = data.access_token || "";
       el("f-userid").value = data.user_id || "";
       el("f-base").value = data.base_url || "";
       el("f-proxy").value = data.proxy_url || "";
       el("f-disabled").checked = !!account.disabled;
-      el("drawerHint").textContent = data.cookie ? "已填入当前凭证" : "";
+      el("drawerHint").textContent = (data.cookie || data.access_token) ? "已填入当前凭证" : "";
     }).catch(function(err){
       el("drawerHint").textContent = err.message;
     });
