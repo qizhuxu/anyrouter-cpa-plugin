@@ -22,7 +22,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if cfg.BalanceURL != defaultBaseURL+"/api/user/self" {
 		t.Fatalf("BalanceURL = %q", cfg.BalanceURL)
 	}
-	if !cfg.AutoCheckin || !cfg.ChallengeEnabled || !cfg.AutoBalance {
+	if !cfg.AutoCheckin || !cfg.ChallengeEnabled || !cfg.AutoBalance || !cfg.RefreshAfterCheckin {
 		t.Fatalf("boolean defaults must be true: %+v", cfg)
 	}
 	if cfg.CheckinTime != defaultCheckinTime {
@@ -44,6 +44,7 @@ checkin_time: "07:30"
 challenge_ttl_minutes: 5
 request_timeout_seconds: 9
 balance_refresh_minutes: 15
+refresh_after_checkin: false
 quota_per_unit: 1000
 timezone: "Asia/Shanghai"
 debug: true
@@ -63,6 +64,9 @@ debug: true
 	}
 	if cfg.AutoCheckin {
 		t.Fatal("auto_checkin must be overridable to false")
+	}
+	if cfg.RefreshAfterCheckin {
+		t.Fatal("refresh_after_checkin must be overridable to false")
 	}
 	if cfg.ChallengeTTL != 5*time.Minute || cfg.Timeout != 9*time.Second || cfg.BalanceInterval != 15*time.Minute {
 		t.Fatalf("durations not applied: %+v", cfg)

@@ -34,6 +34,10 @@ func checkinAccounts(selection []*Account) []checkinResult {
 	cfg := currentConfig()
 	client := newClient()
 	results := make([]checkinResult, 0, len(selection))
+	// Accounts whose check-in succeeded (or was already done) get one balance
+	// read afterwards, so the daily reward is visible without waiting for the
+	// periodic refresh.
+	refreshTargets := make([]*Account, 0, len(selection))
 
 	for _, account := range selection {
 		if account == nil {
@@ -83,6 +87,9 @@ func checkinAccounts(selection []*Account) []checkinResult {
 		if cfg.Debug {
 			hostLogf("debug", "签到 account=%s status=%s message=%s", account.Name, outcome.Status, outcome.Message)
 		}
+		if outcome.OK {
+			refreshTargets = append(refreshTargets, account)
+		}
 	}
 
 	summary := summariseCheckin(results)
@@ -90,6 +97,11 @@ func checkinAccounts(selection []*Account) []checkinResult {
 	accountsState.lastCheckinAt = time.Now()
 	accountsState.lastCheckin = summary
 	accountsState.mu.Unlock()
+
+	if cfg.RefreshAfterCheckin && len(refreshTargets) > 0 {
+		balanceResults := refreshBalances(refreshTargets)
+		hostLogf("info", "签到完成，自动刷新余额：%s", summariseBalances(balanceResults))
+	}
 	return results
 }
 

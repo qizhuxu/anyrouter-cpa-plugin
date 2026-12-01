@@ -40,6 +40,10 @@ plugins:
       auto_refresh_balance: true
       balance_refresh_minutes: 30
 
+      # 签到结束后再刷新一次余额：当日奖励到账后立即反映到面板，
+      # 不必等到下一个定时刷新周期。
+      refresh_after_checkin: true
+
       # 额度换算比例：new-api 默认 500000 额度 = 1 美元。
       quota_per_unit: 500000
 

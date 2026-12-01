@@ -114,6 +114,7 @@ plugins:
 | `checkin_time` | string | `08:00` | 自动签到时间（`HH:MM`） |
 | `auto_refresh_balance` | bool | `true` | 定时刷新余额 |
 | `balance_refresh_minutes` | int | `30` | 余额刷新间隔（5–1440） |
+| `refresh_after_checkin` | bool | `true` | 签到结束后自动刷新一次余额（当日奖励立即到账显示） |
 | `quota_per_unit` | float | `500000` | 额度换算比例（new-api 默认 500000 = 1 美元） |
 | `proxy_url` | string | 空 | AnyRouter 专用代理（`http/https/socks5/socks5h`）。留空走宿主 `host.http.do`，自动继承 CPA 的 `requests.proxy-url`；`direct`/`none` 强制直连 |
 | `timezone` | string | `Local` | 自动任务时区（已内嵌时区库，可写 `Asia/Shanghai`） |
@@ -138,6 +139,10 @@ v0.2.0 的做法：
 3. 也可以只填 `new_api_refresh` Cookie：插件在需要时用 `POST /api/user/auth/refresh` 换 `access_token`，并把轮换后的 Cookie 写回凭证文件。
 4. **旧的 `session` Cookie 在新站已不被接受**：请重新登录 AnyRouter 后按上面第 2 或第 3 条更新账号；面板的失败提示会直接说明这一点。
 5. 已签到识别兼容新站 `Already checked in today`；签到成功提示带 `$` 金额（按 `quota_per_unit` 换算）。
+
+### v0.2.1：签到结束后自动刷新一次余额
+
+签到成功（或识别为“今日已签到”）后，插件会对这些账号各读一次余额并写回凭证文件，因此当日 `$25` 奖励会立刻出现在面板和 CPA 凭证页，不用等下一个 `balance_refresh_minutes` 周期。手动签到（单个/批量）与每日自动签到共用这条路径；配置项 `refresh_after_checkin: false` 可关闭。签到失败时不刷新（避免一次坏凭证触发两次错误）。
 
 ### 代理怎么选（国内直连 anyrouter.top 不通时）
 
@@ -195,7 +200,7 @@ v0.2.0 的做法：
 - **兜底**：若 goja 路径整体失败，依次尝试页面字面量 `acw_sc__v2=`、再退到规范算法（unbox 置换表 + 十六进制异或，密钥优先取页面里的 40 位十六进制串，取不到用通行标准密钥）。
 - **签到分类**：401 → Cookie 失效；200 且 `success=true` 且 `message` 为空 → 今日已签到；`success=false` → 失败并回传上游 message；非 JSON / 缺 `success` → "结果未知"（不会谎报成功）；响应是挑战页 → 明确报"被挑战页拦截"。结果写回凭证文件，重启后仍可见。
 - **余额快照与静默刷新**：每次读到余额都写回凭证文件（`balance` 字段：额度/已用/总量/请求数/账号/读取时间）。刷新页面、重启插件后台账仍显示上次读数而不是「未读取」；读数超过 `balance_refresh_minutes` 时，面板在打开时静默刷新一次并让数字滚到新值（同一页面只触发一次，失败不循环）。CPA 凭证页的配额接口在实时读取失败时同样回退到这份快照，并在桶描述里写明「上次读取 …；实时读取失败：…」，不因一次网络抖动变空白。
-- **定时任务**：单条 goroutine + 1 分钟 ticker，注册后 5 秒首跑；每日签到按 `timezone` 判断"今天是否已签到"，失败的最多每 30 分钟重试一次；余额按 `balance_refresh_minutes` 刷新。停止用带缓冲的 stop channel（避免"以为停了其实还在跑"导致双循环）。
+- **定时任务**：单条 goroutine + 1 分钟 ticker，注册后 5 秒首跑；每日签到按 `timezone` 判断"今天是否已签到"，失败的最多每 30 分钟重试一次；余额按 `balance_refresh_minutes` 刷新；每次签到结束后（成功或已签到）立即对这些账号再读一次余额，当日奖励马上可见。停止用带缓冲的 stop channel（避免"以为停了其实还在跑"导致双循环）。
 - **并发**：账号快照、运行态、事件、配置各自加锁；每个账号有 busy 标志，重叠的批量任务不会重复打上游。
 
 ## 7. 验证记录（本机实测）

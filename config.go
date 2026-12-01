@@ -39,10 +39,13 @@ type Config struct {
 	CheckinTime      string
 	AutoBalance      bool
 	BalanceInterval  time.Duration
-	QuotaPerUnit     float64
-	Timezone         string
-	Location         *time.Location
-	Debug            bool
+	// RefreshAfterCheckin triggers one extra balance read right after a
+	// successful (or already-done) check-in, so the reward shows up at once.
+	RefreshAfterCheckin bool
+	QuotaPerUnit        float64
+	Timezone            string
+	Location            *time.Location
+	Debug               bool
 	// StateFile overrides where the panel-managed state lives. In Docker point it
 	// at a mounted directory; empty uses <user config dir>/anyrouter/state.json.
 	StateFile string
@@ -67,6 +70,7 @@ type configDoc struct {
 	CheckinTime  *string  `yaml:"checkin_time"`
 	AutoBalance  *bool    `yaml:"auto_refresh_balance"`
 	BalanceMin   *int     `yaml:"balance_refresh_minutes"`
+	RefreshAfter *bool    `yaml:"refresh_after_checkin"`
 	QuotaPerUnit *float64 `yaml:"quota_per_unit"`
 	Timezone     *string  `yaml:"timezone"`
 	Debug        *bool    `yaml:"debug"`
@@ -79,17 +83,18 @@ type configDoc struct {
 // the registration response only drives the management UI form.
 func loadConfig(raw []byte) (Config, error) {
 	cfg := Config{
-		BaseURL:          defaultBaseURL,
-		UserAgent:        defaultUserAgent,
-		ChallengeEnabled: true,
-		ChallengeTTL:     time.Duration(defaultChallengeTTLMin) * time.Minute,
-		Timeout:          time.Duration(defaultTimeoutSec) * time.Second,
-		AutoCheckin:      true,
-		CheckinTime:      defaultCheckinTime,
-		AutoBalance:      true,
-		BalanceInterval:  time.Duration(defaultBalanceMin) * time.Minute,
-		QuotaPerUnit:     defaultQuotaPerUnit,
-		Timezone:         defaultTimezone,
+		BaseURL:             defaultBaseURL,
+		UserAgent:           defaultUserAgent,
+		ChallengeEnabled:    true,
+		ChallengeTTL:        time.Duration(defaultChallengeTTLMin) * time.Minute,
+		Timeout:             time.Duration(defaultTimeoutSec) * time.Second,
+		AutoCheckin:         true,
+		CheckinTime:         defaultCheckinTime,
+		AutoBalance:         true,
+		BalanceInterval:     time.Duration(defaultBalanceMin) * time.Minute,
+		RefreshAfterCheckin: true,
+		QuotaPerUnit:        defaultQuotaPerUnit,
+		Timezone:            defaultTimezone,
 	}
 
 	var doc configDoc
@@ -133,6 +138,9 @@ func loadConfig(raw []byte) (Config, error) {
 	}
 	if doc.AutoBalance != nil {
 		cfg.AutoBalance = *doc.AutoBalance
+	}
+	if doc.RefreshAfter != nil {
+		cfg.RefreshAfterCheckin = *doc.RefreshAfter
 	}
 	if doc.BalanceMin != nil {
 		if *doc.BalanceMin < 5 || *doc.BalanceMin > 1440 {

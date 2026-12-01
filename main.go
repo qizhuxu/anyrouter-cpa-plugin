@@ -10,7 +10,7 @@ import (
 
 const (
 	pluginID      = "anyrouter"
-	pluginVersion = "0.2.0"
+	pluginVersion = "0.2.1"
 	pluginAuthor  = "qizhuxu"
 	// pluginRepo must not be empty: the host rejects a registration whose
 	// metadata carries no repository URL (internal/pluginhost validPlugin).
@@ -159,6 +159,12 @@ func registration() map[string]any {
 					Type:        pluginapi.ConfigFieldTypeBoolean,
 					Default:     true,
 					Description: "是否定时刷新账号余额。",
+				},
+				{
+					Name:        "refresh_after_checkin",
+					Type:        pluginapi.ConfigFieldTypeBoolean,
+					Default:     true,
+					Description: "签到结束后是否自动刷新一次余额（当天奖励到账后立即更新）。",
 				},
 				{
 					Name:        "balance_refresh_minutes",
