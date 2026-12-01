@@ -17,6 +17,10 @@ jobs:
   build:
     name: ${{ matrix.goos }}/${{ matrix.goarch }}
     runs-on: ${{ matrix.runner }}
+    # macOS runners are capacity-constrained; when Apple-silicon macOS is not
+    # available the job is cancelled after a long queue. Keep the release
+    # shippable for the platforms we could build instead of failing all of it.
+    continue-on-error: ${{ matrix.goos == 'darwin' }}
     strategy:
       fail-fast: false
       matrix:
