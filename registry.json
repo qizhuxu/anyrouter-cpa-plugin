@@ -4,7 +4,7 @@
     {
       "id": "anyrouter",
       "name": "AnyRouter",
-      "description": "AnyRouter 多账号签到与余额查询：支持 New API v1.0.0 的访问令牌/登录 Cookie（自动轮换），兼容旧版 session Cookie；自动执行加速乐挑战页，每日定时签到，余额显示在 CPA 凭证页。",
+      "description": "AnyRouter 多账号签到与余额查询：支持 New API v1.0.0 的访问令牌/登录 Cookie（自动轮换），兼容旧版 session Cookie；自动执行加速乐挑战页，每日定时签到、签到后自动刷新余额，余额显示在 CPA 凭证页。",
       "author": "qizhuxu",
       "version": "0.2.1",
       "repository": "https://github.com/qizhuxu/anyrouter-cpa-plugin",

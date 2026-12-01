@@ -2,7 +2,7 @@
 
 把 AnyRouter 的两件事搬进 CPA 进程内：
 
-1. **多账号 Cookie 签到**（原 `anyrouter签到脚本.txt`）：账号池、每日定时签到、手动补签、结果分类与历史。
+1. **多账号 Cookie 签到**（原 `anyrouter签到脚本.txt`）：账号池、每日定时签到、手动补签、结果分类与历史；签到结束后自动刷新一次余额，当日奖励立刻可见。
 2. **余额查询**（原 Deno 版 `anyrouter余额查询/main.ts`）：自动执行加速乐（JSL）挑战页算出 `acw_sc__v2` 动态 Cookie，再读 `/api/user/self`，余额既显示在插件面板，也通过 `quota_provider` 显示在 CPA 凭证页。
 
 与原脚本的差别：不再需要 cron、不再需要单独跑一个 Deno 代理；账号是 CPA 的普通凭证文件，宿主管账、插件干活。
